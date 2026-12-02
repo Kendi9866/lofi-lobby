@@ -72,3 +72,26 @@ test("someone who never said hello (still on the start screen) is not counted", 
   await hello(a);
   assert.deepEqual(lastCounts(a), { ...none, lobby: 1 });
 });
+
+test("activity updates validate, persist and broadcast only to the same scene", async () => {
+  const { r, connect, hello } = room();
+  const a = connect("lobby"), b = connect("lobby"), c = connect("lago");
+  await Promise.all([hello(a), hello(b), hello(c)]);
+  for (const ws of [a, b, c]) ws.sent.length = 0;
+
+  await r.webSocketMessage(a, JSON.stringify({ t: "activity", status: "studying" }));
+
+  assert.equal(a.p.activity, "studying");
+  assert.equal(r.public(a.p).activity, "studying");
+  assert.deepEqual(b.sent.filter((m) => m.t === "activity").map((m) => m.status), ["studying"]);
+  assert.equal(c.sent.some((m) => m.t === "activity"), false);
+
+  b.sent.length = 0;
+  await r.webSocketMessage(a, JSON.stringify({ t: "activity", status: "admin" }));
+  assert.equal(a.p.activity, "studying");
+  assert.equal(b.sent.some((m) => m.t === "activity"), false);
+
+  await r.webSocketMessage(a, JSON.stringify({ t: "activity", status: null }));
+  assert.equal(a.p.activity, null);
+  assert.deepEqual(b.sent.filter((m) => m.t === "activity").map((m) => m.status), [null]);
+});
