@@ -4599,9 +4599,18 @@ try { myActivity = activityValue(localStorage.getItem(ACTIVITY_STORAGE_KEY)); } 
 const elActivity = document.querySelector("#activity-status");
 elActivity.value = myActivity || "";
 elActivity.dataset.activity = myActivity || "none";
+const ACTIVITY_SEND_MS = 500;
+let activitySendTimer = 0;
 function sendActivity(socket) {
   const target = socket || ws;
   if (target?.readyState === 1) target.send(JSON.stringify({ t: "activity", status: myActivity }));
+}
+function scheduleActivitySend() {
+  clearTimeout(activitySendTimer);
+  activitySendTimer = setTimeout(() => {
+    activitySendTimer = 0;
+    sendActivity();
+  }, ACTIVITY_SEND_MS);
 }
 function setActivity(value) {
   const status = value === "" ? null : activityValue(value);
@@ -4614,10 +4623,11 @@ function setActivity(value) {
     if (status) localStorage.setItem(ACTIVITY_STORAGE_KEY, status);
     else localStorage.removeItem(ACTIVITY_STORAGE_KEY);
   } catch {}
-  if (MULTIPLAYER) sendActivity();
+  if (MULTIPLAYER) scheduleActivitySend();
 }
 elActivity.addEventListener("change", () => setActivity(elActivity.value));
 elActivity.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") event.stopPropagation();
   if (event.key.toLowerCase() === "s") event.preventDefault();
 });
 // the scene you are in is also the room you are in (src/scenes.js); you come back where you left
@@ -4917,6 +4927,8 @@ function connect() {
       if (sock.readyState === 1) sock.send("ping");
     }, PING_EVERY_MS);
   sock.send(JSON.stringify({ t: "hello", v: 1, name: NAME, gender: GENDER, color: COLOR, cap: myCap(), buddy: BUDDY, x: pos.x, z: pos.z, dir, key: PLAYER_KEY }));
+    clearTimeout(activitySendTimer);
+    activitySendTimer = 0;
     sendActivity(sock);
     if (mySeat >= 0) sendSeat(); // reconnected while sitting
     if (myHold) sendHold();

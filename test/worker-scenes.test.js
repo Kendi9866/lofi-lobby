@@ -24,11 +24,11 @@ function room() {
   const r = new Room(state, { DB: null, GITHUB_REPO: "" });
   let n = 0;
   // a player in that scene, connected but not in yet (no hello)
-  const connect = (scene) => {
+  const connect = (scene, ip) => {
     const ws = {
       readyState: 1,
       sent: [],
-      p: { id: `p${++n}`, ip: `10.0.0.${n}`, room: scene, x: 0, z: 0 },
+      p: { id: `p${++n}`, ip: ip || `10.0.0.${n}`, room: scene, x: 0, z: 0 },
       deserializeAttachment() { return this.p; },
       serializeAttachment(p) { this.p = p; },
       send(s) { this.sent.push(JSON.parse(s)); },
@@ -71,6 +71,25 @@ test("someone who never said hello (still on the start screen) is not counted", 
   connect("lago");
   await hello(a);
   assert.deepEqual(lastCounts(a), { ...none, lobby: 1 });
+});
+
+test("activity updates use separate player and IP budgets", async () => {
+  const { r, connect, hello } = room();
+  const a = connect("lobby", "10.0.0.50"), b = connect("lobby", "10.0.0.50");
+  await Promise.all([hello(a), hello(b)]);
+  for (const ws of [a, b]) ws.sent.length = 0;
+
+  for (let i = 0; i < 6; i++) {
+    await r.webSocketMessage(i % 2 ? b : a, JSON.stringify({
+      t: "activity",
+      status: ["studying", "working", "relaxing", "away"][i % 4],
+    }));
+  }
+  assert.equal(a.p.activity, "studying");
+  assert.equal(b.p.activity, "working");
+
+  await r.webSocketMessage(a, JSON.stringify({ t: "activity", status: "away" }));
+  assert.equal(a.p.activity, "studying");
 });
 
 test("activity updates validate, persist and broadcast only to the same scene", async () => {

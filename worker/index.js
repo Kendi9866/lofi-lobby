@@ -885,14 +885,20 @@ export class Room {
   // rate limit (token bucket): movement, seats and games per connection, the rest shared by everyone on one IP
   allowed(p, type) {
     const [cap, refill] = RATES[type] || RATES.other;
-  const key = (type === "pos" || type === "sit" || type === "ttt" || type === "activity" ? p.id : p.ip) + "|" + type;
+    const key = (type === "pos" || type === "sit" || type === "ttt" || type === "activity" ? p.id : p.ip) + "|" + type;
     const now = Date.now() / 1000;
-    let k = this.buckets.get(key);
-    if (!k) this.buckets.set(key, (k = { tokens: cap, at: now }));
-    k.tokens = Math.min(cap, k.tokens + (now - k.at) * refill);
-    k.at = now;
-    if (k.tokens < 1) return false;
-    k.tokens -= 1;
+    const bucket = (bucketKey) => {
+      let k = this.buckets.get(bucketKey);
+      if (!k) this.buckets.set(bucketKey, (k = { tokens: cap, at: now }));
+      k.tokens = Math.min(cap, k.tokens + (now - k.at) * refill);
+      k.at = now;
+      return k;
+    };
+    const player = bucket(key);
+    const shared = type === "activity" ? bucket(p.ip + "|activity-ip") : null;
+    if (player.tokens < 1 || (shared && shared.tokens < 1)) return false;
+    player.tokens -= 1;
+    if (shared) shared.tokens -= 1;
     return true;
   }
 
